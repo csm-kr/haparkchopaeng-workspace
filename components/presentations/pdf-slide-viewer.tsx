@@ -9,6 +9,7 @@ import {
   Minimize,
 } from "lucide-react";
 import { Card } from "@/components/ui";
+import { useFullscreen } from "@/components/ui/use-fullscreen";
 import { cn } from "@/lib/utils";
 
 // PDF 슬라이드 뷰어 — 첨부 PDF를 서버가 페이지 PNG로 렌더한 것(/pages/:n)을 <img>로 한 장씩 보여준다(클라이언트 섬).
@@ -34,11 +35,17 @@ export function PdfSlideViewer({
   const pageSrc = (n: number) =>
     `/api/presentations/${presentationId}/pages/${n}`;
 
-  const containerRef = React.useRef<HTMLDivElement>(null);
+  const {
+    containerRef,
+    isFullscreen: isFs,
+    isViewportFullscreen,
+    inlineHeight,
+    fullscreenClassName,
+    toggleFullscreen,
+  } = useFullscreen();
 
   const [numPages, setNumPages] = React.useState(0);
   const [page, setPage] = React.useState(1);
-  const [isFs, setIsFs] = React.useState(false);
   const [loadError, setLoadError] = React.useState(false);
 
   // 페이지 수 로드 — 마운트 1회. 라이브 공유와 같은 카운트 라우트를 쓴다.
@@ -79,27 +86,8 @@ export function PdfSlideViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, numPages, presentationId]);
 
-  // 전체화면 상태 동기화 — 이 컨테이너가 전체화면일 때만 true.
-  React.useEffect(() => {
-    const el = containerRef.current;
-    const onChange = () => setIsFs(document.fullscreenElement === el);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", onChange);
-      if (document.fullscreenElement === el) void document.exitFullscreen?.();
-    };
-  }, []);
-
   const goPrev = () => setPage((p) => Math.max(1, p - 1));
   const goNext = () => setPage((p) => Math.min(numPages || 1, p + 1));
-
-  const toggleFs = () => {
-    if (document.fullscreenElement) void document.exitFullscreen?.();
-    else
-      void containerRef.current
-        ?.requestFullscreen?.()
-        .then(() => containerRef.current?.focus());
-  };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowLeft") {
@@ -126,14 +114,15 @@ export function PdfSlideViewer({
         </a>
       </div>
       <Card>
+        {isViewportFullscreen && <div aria-hidden="true" style={{ height: inlineHeight }} />}
         <div
           ref={containerRef}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          className={cn(
-            "relative outline-none",
-            isFs && "h-screen w-screen bg-black",
-          )}
+          role={isViewportFullscreen ? "dialog" : undefined}
+          aria-modal={isViewportFullscreen || undefined}
+          aria-label={isViewportFullscreen ? `${name} 슬라이드` : undefined}
+          className={cn("relative outline-none", fullscreenClassName)}
         >
           {/* 페이지 이미지 */}
           <div
@@ -165,7 +154,7 @@ export function PdfSlideViewer({
                 onError={() => setLoadError(true)}
                 className={cn(
                   "object-contain",
-                  isFs ? "max-h-full max-w-full" : "max-h-full w-full",
+                  isFs ? "size-full min-h-0" : "max-h-full w-full",
                 )}
               />
             ) : (
@@ -177,8 +166,8 @@ export function PdfSlideViewer({
           <button
             type="button"
             aria-label={isFs ? "전체화면 종료" : "전체화면"}
-            onClick={toggleFs}
-            className="absolute top-2 right-2 z-20 grid size-8 place-items-center rounded-md bg-bg-elevated/90 text-fg-muted shadow-[var(--shadow-sm)] hover:bg-bg-hover hover:text-fg"
+            onClick={toggleFullscreen}
+            className="absolute top-2 right-2 z-20 grid size-11 place-items-center rounded-md bg-bg-elevated/90 text-fg-muted shadow-[var(--shadow-sm)] hover:bg-bg-hover hover:text-fg sm:size-8"
           >
             {isFs ? (
               <Minimize size={15} aria-hidden="true" />
@@ -202,7 +191,7 @@ export function PdfSlideViewer({
                 aria-label="이전 페이지"
                 onClick={goPrev}
                 disabled={page <= 1}
-                className="grid size-7 place-items-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent"
+                className="grid size-11 place-items-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent sm:size-7"
               >
                 <ChevronLeft size={16} aria-hidden="true" />
               </button>
@@ -214,7 +203,7 @@ export function PdfSlideViewer({
                 aria-label="다음 페이지"
                 onClick={goNext}
                 disabled={page >= numPages}
-                className="grid size-7 place-items-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent"
+                className="grid size-11 place-items-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent sm:size-7"
               >
                 <ChevronRight size={16} aria-hidden="true" />
               </button>

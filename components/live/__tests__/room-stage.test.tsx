@@ -593,6 +593,36 @@ describe("RoomStage 전체화면", () => {
       container.querySelectorAll("[data-identity]").length,
     ).toBeGreaterThanOrEqual(1);
   });
+
+  it("전체화면 요청이 거절돼도 공유 화면을 확대하고 공유가 끝나면 배경을 복구한다", async () => {
+    reqSpy.mockRejectedValueOnce(new TypeError("Fullscreen unavailable"));
+    lk.participants = [{ identity: "jo" }, { identity: "ha" }];
+    lk.tracks = [share()];
+    const props = { members, presenterId: "jo", currentMemberId: "ha", hands: new Set<string>() };
+    const { rerender } = render(
+      <>
+        <button type="button">회의 설정</button>
+        <RoomStage {...props} />
+      </>,
+    );
+    const settings = screen.getByRole("button", { name: "회의 설정" });
+    fireEvent.click(screen.getByRole("button", { name: "전체화면" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "공유 화면" });
+    expect(within(dialog).getByRole("button", { name: "전체화면 종료" })).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "얼굴 수 늘리기" })).toBeInTheDocument();
+    expect(settings).toHaveAttribute("inert");
+
+    lk.tracks = [];
+    rerender(
+      <>
+        <button type="button">회의 설정</button>
+        <RoomStage {...props} />
+      </>,
+    );
+    expect(settings).not.toHaveAttribute("inert");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });
 
 describe("clampStripPos", () => {

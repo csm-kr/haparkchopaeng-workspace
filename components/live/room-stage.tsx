@@ -22,6 +22,7 @@ import {
   Radio,
 } from "lucide-react";
 import { Avatar, Badge } from "@/components/ui";
+import { useFullscreen } from "@/components/ui/use-fullscreen";
 import { cn } from "@/lib/utils";
 import {
   AnnotationOverlay,
@@ -33,7 +34,7 @@ import { FloatingFaces } from "./floating-faces";
 
 // 룸 stage — LiveKit 컨텍스트 안에서 참가자 타일을 렌더한다.
 // 무대 우선순위: 발표자료 공유 > 화면공유 > 전원 그리드.
-//   공유(발표자료/화면)가 있으면: 공유 무대(왼쪽 크게, '발표 중' 라벨) + 얼굴 세로 스트립(오른쪽, 개수 0..N 조절).
+//   공유(발표자료/화면)가 있으면: 공유 무대 + 얼굴 스트립(휴대폰 하단, 데스크톱 오른쪽, 개수 0..N 조절).
 //   전체화면에선 스트립이 공유 화면 위에 뜨므로 손잡이로 위치를 옮길 수 있다(드래그·방향키, 화면 안 클램프).
 //   보이는 얼굴 우선순위: 말하는 사람 → 발표자 → 나머지. 개수는 state라 공유 소스가 바뀌어도 유지된다.
 // 발표자료 공유 = 업로드 PDF를 페이지 이미지로 무대에 띄우고 페이지를 동기화(OS 화면공유 아님).
@@ -324,70 +325,66 @@ function StageShell({
   topCenter?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const [isFs, setIsFs] = React.useState(false);
-
-  React.useEffect(() => {
-    const el = containerRef.current;
-    const onChange = () => setIsFs(document.fullscreenElement === el);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", onChange);
-      // 공유 종료 등으로 언마운트될 때 이 컨테이너가 전체화면이면 해제.
-      if (document.fullscreenElement === el) void document.exitFullscreen?.();
-    };
-  }, []);
-
-  const toggleFs = () => {
-    if (document.fullscreenElement) void document.exitFullscreen?.();
-    else void containerRef.current?.requestFullscreen?.(); // 미지원 → no-op
-  };
+  const {
+    containerRef,
+    isFullscreen: isFs,
+    isViewportFullscreen,
+    inlineHeight,
+    fullscreenClassName,
+    toggleFullscreen,
+  } = useFullscreen();
 
   return (
-    <div
-      ref={containerRef}
-      className={cn("flex gap-3", isFs && "relative h-screen w-screen bg-black")}
-    >
-      {/* 공유 콘텐츠 + 발표 중 라벨 + 페이지 네비 + 전체화면 토글 + 주석 */}
+    <>
+      {isViewportFullscreen && <div aria-hidden="true" style={{ height: inlineHeight }} />}
       <div
-        className={cn(
-          "relative overflow-hidden",
-          isFs
-            ? "absolute inset-0"
-            : "min-w-0 flex-1 rounded-lg border border-border-token",
-        )}
+        ref={containerRef}
+        role={isViewportFullscreen ? "dialog" : undefined}
+        aria-modal={isViewportFullscreen || undefined}
+        aria-label={isViewportFullscreen ? "공유 화면" : undefined}
+        className={cn("flex flex-col gap-3 sm:flex-row", fullscreenClassName)}
       >
+        {/* 공유 콘텐츠 + 발표 중 라벨 + 페이지 네비 + 전체화면 토글 + 주석 */}
         <div
           className={cn(
-            "grid place-items-center",
-            isFs ? "size-full bg-black" : "aspect-video bg-bg-subtle",
+            "relative overflow-hidden",
+            isFs
+              ? "absolute inset-0"
+              : "min-w-0 flex-1 rounded-lg border border-border-token",
           )}
         >
-          {main}
+          <div
+            className={cn(
+              "grid place-items-center",
+              isFs ? "size-full bg-black" : "aspect-video bg-bg-subtle",
+            )}
+          >
+            {main}
+          </div>
+          <PresentingLabel name={presenterName} />
+          {topCenter}
+          <FsButton isFs={isFs} onClick={toggleFullscreen} />
+          <AnnotationOverlay
+            isPresenter={isPresenter}
+            annotations={annotations}
+            onDraw={onDraw}
+          />
         </div>
-        <PresentingLabel name={presenterName} />
-        {topCenter}
-        <FsButton isFs={isFs} onClick={toggleFs} />
-        <AnnotationOverlay
-          isPresenter={isPresenter}
-          annotations={annotations}
-          onDraw={onDraw}
-        />
-      </div>
 
-      {/* 얼굴 스트립 — 일반은 우측 컬럼, 전체화면은 우측 오버레이로 따라온다 */}
-      <FaceStrip
-        count={count}
-        max={max}
-        onCountChange={onCountChange}
-        floating={isFs}
-        pos={pos}
-        onPosChange={onPosChange}
-        extraControl={faceWindowControl}
-      >
-        {children}
-      </FaceStrip>
-    </div>
+        {/* 얼굴 스트립 — 일반은 우측 컬럼, 전체화면은 우측 오버레이로 따라온다 */}
+        <FaceStrip
+          count={count}
+          max={max}
+          onCountChange={onCountChange}
+          floating={isFs}
+          pos={pos}
+          onPosChange={onPosChange}
+          extraControl={faceWindowControl}
+        >
+          {children}
+        </FaceStrip>
+      </div>
+    </>
   );
 }
 
@@ -463,13 +460,13 @@ function PageNav({
 }
 
 /** 전체화면 토글 — 공유 화면 우상단. 색만이 아니라 아이콘+레이블(R29). */
-function FsButton({ isFs, onClick }: { isFs: boolean; onClick: () => void }) {
+function FsButton({ isFs, onClick }: { isFs: boolean; onClick: React.MouseEventHandler<HTMLButtonElement> }) {
   return (
     <button
       type="button"
       aria-label={isFs ? "전체화면 종료" : "전체화면"}
       onClick={onClick}
-      className="absolute top-2 right-2 z-20 grid size-8 place-items-center rounded-md bg-bg-elevated/90 text-fg-muted shadow-[var(--shadow-sm)] hover:bg-bg-hover hover:text-fg"
+      className="absolute top-2 right-2 z-20 grid size-11 place-items-center rounded-md bg-bg-elevated/90 text-fg-muted shadow-[var(--shadow-sm)] hover:bg-bg-hover hover:text-fg sm:size-8"
     >
       {isFs ? (
         <Minimize size={15} aria-hidden="true" />
@@ -596,12 +593,11 @@ function FaceStrip({
       data-face-strip=""
       className={cn(
         "flex shrink-0 flex-col gap-2",
-        // 0명이면 폭도 접는다 — 무대를 넓히는 게 접기의 목적이다.
-        clamped === 0 ? "w-auto" : "w-40 sm:w-44",
+        clamped === 0 ? "w-fit" : floating ? "w-40 sm:w-44" : "w-full sm:w-44",
         floating &&
-          "absolute z-10 max-h-[calc(100vh-1.5rem)] rounded-lg bg-bg-elevated/85 p-2 backdrop-blur",
-        // 아직 옮기지 않았으면 기존 기본 자리(우측 세로 중앙).
-        floating && !pos && "top-1/2 right-3 -translate-y-1/2",
+          "absolute z-10 max-h-[calc(100%-1.5rem)] rounded-lg bg-bg-elevated/85 p-2 backdrop-blur",
+        // 좁은 화면에선 슬라이드 가운데를 가리지 않도록 하단에 놓는다.
+        floating && !pos && "right-3 bottom-3 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2",
       )}
       style={floating && pos ? { left: pos.x, top: pos.y } : undefined}
     >
@@ -644,7 +640,12 @@ function FaceStrip({
       {extraControl}
       {/* 0명이면 목록 자체를 접는다 — 헤더(−/+)는 남겨야 다시 늘릴 수 있다. */}
       {clamped > 0 && (
-        <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+        <div
+          className={cn(
+            "flex max-h-[60vh] flex-col gap-2 overflow-y-auto",
+            !floating && "max-sm:grid max-sm:auto-cols-[min(9rem,60%)] max-sm:grid-flow-col max-sm:overflow-x-auto max-sm:overflow-y-hidden",
+          )}
+        >
           {children}
         </div>
       )}

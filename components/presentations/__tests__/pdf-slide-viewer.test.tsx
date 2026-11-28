@@ -108,6 +108,22 @@ describe("PdfSlideViewer", () => {
     expect(open).toHaveAttribute("href", "/api/presentations/pres1/assets/a1");
     expect(open).toHaveAttribute("target", "_blank");
   });
+
+  it("Fullscreen API가 없어도 슬라이드를 확대하고 페이지를 넘길 수 있다", async () => {
+    render(<PdfSlideViewer presentationId="pres1" assetId="a1" name="MoD 리뷰" />);
+    await screen.findByText("1 / 3");
+    const toggle = screen.getByRole("button", { name: "전체화면" });
+    fireEvent.click(toggle);
+
+    expect(screen.getByRole("dialog", { name: "MoD 리뷰 슬라이드" })).toContainElement(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "다음 페이지" }));
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+
+    fireEvent.keyDown(toggle, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "전체화면" })).toHaveFocus();
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+  });
 });
 
 describe("PresentationViewer 슬라이드 임베드", () => {
